@@ -48,7 +48,7 @@ public class YouTubeMusicController : ControllerBase
 
         try
         {
-            var limit = Math.Clamp(Plugin.Instance?.Configuration.SearchResultLimit ?? 25, 1, 50);
+            var limit = Math.Clamp(Plugin.Instance?.Configuration.SearchResultLimit ?? 10, 1, 50);
             return Ok(await _sidecar.SearchAsync(q, limit, cancellationToken).ConfigureAwait(false));
         }
         catch (HttpRequestException ex)

@@ -95,18 +95,17 @@ public sealed class SearchInjectionFilter : IAsyncActionFilter
             return;
         }
 
-        var youtubeTask = userId is Guid uid
-            ? (mode == SearchMode.Songs
-                ? FindYouTubeItemsAsync(term, uid, context.HttpContext.RequestAborted)
-                : FindYouTubeAlbumCardAsync(term, uid, context.HttpContext.RequestAborted))
-            : null;
+        var youtubeTask = mode == SearchMode.Songs
+            ? FindYouTubeItemsAsync(term, connected, context.HttpContext.RequestAborted)
+            : FindYouTubeAlbumCardAsync(term, connected, context.HttpContext.RequestAborted);
         _logger.LogInformation("YouTube Music: {Mode} search '{Term}' from {Client}", mode, term, context.HttpContext.User.FindFirst("Jellyfin-Client")?.Value ?? "unknown client");
 
         var executed = await next().ConfigureAwait(false);
-        if (youtubeTask is null
-            || executed.Exception is not null
+        if (executed.Exception is not null
             || executed.Result is not ObjectResult { Value: QueryResult<BaseItemDto> local } objectResult)
         {
+            // Still observe the lookup so a failure isn't left as an unobserved task exception.
+            _ = youtubeTask.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
             return;
         }
 

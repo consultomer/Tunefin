@@ -57,9 +57,11 @@ public sealed partial class UserLibraryService
             s = "_" + s;
         }
 
+        // Drop whole code points (never half a surrogate pair), exactly like the sidecar does.
         while (Encoding.UTF8.GetByteCount(s) > MaxSegmentBytes)
         {
-            s = s[..^1].TrimEnd();
+            var cut = s.Length >= 2 && char.IsSurrogatePair(s[^2], s[^1]) ? 2 : 1;
+            s = s[..^cut].TrimEnd();
         }
 
         return s.Length > 0 ? s : "user";

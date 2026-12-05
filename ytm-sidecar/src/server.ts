@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Readable } from 'node:stream';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { config } from './config.js';
@@ -16,9 +17,13 @@ const app = Fastify({
 
 // ---- optional API key --------------------------------------------------------
 if (config.apiKey) {
+  const expected = createHash('sha256').update(config.apiKey).digest();
   app.addHook('onRequest', async (req, reply) => {
-    if (req.url === '/health') return;
-    if (req.headers['x-api-key'] !== config.apiKey) {
+    if (req.url.split('?')[0] === '/health') return;
+    const sent = req.headers['x-api-key'];
+    // Compare digests so the check takes the same time whatever the key length or content.
+    const ok = typeof sent === 'string' && timingSafeEqual(createHash('sha256').update(sent).digest(), expected);
+    if (!ok) {
       return reply.code(401).send({ error: 'unauthorized' });
     }
   });

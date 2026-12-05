@@ -99,7 +99,7 @@ export async function addToUser(user: string, req: DownloadRequest): Promise<Lin
     return { status: 'exists', filePath: path.join(userDir, known) };
   }
 
-  const stored = await ensureStored(req);
+  let stored = await ensureStored(req);
 
   return withUserLock(folder, async () => {
     await mkdir(userDir, { recursive: true });
@@ -109,17 +109,26 @@ export async function addToUser(user: string, req: DownloadRequest): Promise<Lin
       return { status: 'exists' as const, filePath: path.join(userDir, current) };
     }
 
-    const ext = path.extname(stored.file);
     const mainArtist = req.artist.split(',')[0]!.trim();
-    let base = sanitizeSegment(`${mainArtist} - ${req.title}`, req.videoId);
-    // Two different songs with the same artist/title: keep both.
-    if (await exists(path.join(userDir, base + ext))) base = sanitizeSegment(`${base} [${req.videoId}]`, req.videoId);
-    const fileName = base + ext;
+    for (let attempt = 0; ; attempt++) {
+      const ext = path.extname(stored.file);
+      let base = sanitizeSegment(`${mainArtist} - ${req.title}`, req.videoId);
+      // Two different songs with the same artist/title: keep both.
+      if (await exists(path.join(userDir, base + ext))) base = sanitizeSegment(`${base} [${req.videoId}]`, req.videoId);
+      const fileName = base + ext;
 
-    await link(stored.file, path.join(userDir, fileName));
-    manifest[req.videoId] = fileName;
-    await writeManifest(userDir, manifest);
-    return { status: stored.downloaded ? ('downloaded' as const) : ('linked' as const), filePath: path.join(userDir, fileName) };
+      try {
+        await link(stored.file, path.join(userDir, fileName));
+      } catch (err) {
+        // Another user's un-like freed the store copy after we located it: fetch it again.
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || attempt > 0) throw err;
+        stored = await ensureStored(req);
+        continue;
+      }
+      manifest[req.videoId] = fileName;
+      await writeManifest(userDir, manifest);
+      return { status: stored.downloaded ? ('downloaded' as const) : ('linked' as const), filePath: path.join(userDir, fileName) };
+    }
   });
 }
 

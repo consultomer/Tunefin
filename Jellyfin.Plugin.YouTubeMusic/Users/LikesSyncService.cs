@@ -198,11 +198,12 @@ public sealed class LikesSyncService
             var folder = UserLibraryService.FolderName(user.Username);
             var have = await _sidecar.GetLibraryAsync(folder, cancellationToken).ConfigureAwait(false);
             var wanted = new List<SidecarDownloadRequest>();
+            var wantedIds = new HashSet<string>(StringComparer.Ordinal);
 
             // 1. YouTube channel songs this user hearted in Jellyfin (also migrates older likes).
             foreach (var fav in GetChannelFavorites(user))
             {
-                if (!have.Contains(fav.VideoId))
+                if (!have.Contains(fav.VideoId) && wantedIds.Add(fav.VideoId))
                 {
                     wanted.Add(fav);
                 }
@@ -217,7 +218,7 @@ public sealed class LikesSyncService
                 status.LikedOnYouTube = liked.Count;
                 foreach (var song in liked)
                 {
-                    if (have.Contains(song.VideoId) || wanted.Any(w => w.VideoId == song.VideoId))
+                    if (have.Contains(song.VideoId) || !wantedIds.Add(song.VideoId))
                     {
                         continue;
                     }
@@ -327,7 +328,8 @@ public sealed class LikesSyncService
 
     private bool HasLocalCopy(User user, string title, string artist)
     {
-        var root = Plugin.Instance?.Configuration.LibraryRootPath ?? "/media/YouTube";
+        // Trailing separator, so "/media/YouTube" doesn't also match "/media/YouTubeMusic/...".
+        var root = Path.TrimEndingDirectorySeparator(Plugin.Instance?.Configuration.LibraryRootPath ?? "/media/YouTube") + Path.DirectorySeparatorChar;
         var artists = artist.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(a => a.ToUpperInvariant()).ToHashSet();
 

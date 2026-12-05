@@ -19,7 +19,9 @@ export class TtlCache<V> {
   }
 
   set(key: string, value: V, ttlMs = this.ttlMs): void {
-    if (this.values.size >= this.maxEntries) {
+    // Overwriting a key frees its own slot (and moves it to the newest position), so only evict for new keys.
+    const replaced = this.values.delete(key);
+    if (!replaced && this.values.size >= this.maxEntries) {
       // Evict the oldest insertion (Map preserves insertion order).
       const oldest = this.values.keys().next().value;
       if (oldest !== undefined) this.values.delete(oldest);

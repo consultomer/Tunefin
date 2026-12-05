@@ -114,12 +114,13 @@ public sealed class FileEndpointFilter : IAsyncActionFilter
         {
             // client seeked / stopped
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            // TaskCanceledException without RequestAborted = the HttpClient timed out waiting for the sidecar.
             _logger.LogError(ex, "Could not reach the sidecar to stream {VideoId}", videoId);
             if (!http.Response.HasStarted)
             {
-                http.Response.StatusCode = StatusCodes.Status502BadGateway;
+                http.Response.StatusCode = ex is TaskCanceledException ? StatusCodes.Status504GatewayTimeout : StatusCodes.Status502BadGateway;
             }
         }
     }
