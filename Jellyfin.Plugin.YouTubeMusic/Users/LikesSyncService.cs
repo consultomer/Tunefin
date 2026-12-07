@@ -256,7 +256,8 @@ public sealed class LikesSyncService
                     else
                     {
                         Interlocked.Increment(ref failed);
-                        _logger.LogWarning("Import of {VideoId} for {User} failed: HTTP {Status}", req.VideoId, user.Username, (int)response.StatusCode);
+                        var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                        _logger.LogWarning("Import of {VideoId} for {User} failed: HTTP {Status} {Detail}", req.VideoId, user.Username, (int)response.StatusCode, detail);
                     }
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
