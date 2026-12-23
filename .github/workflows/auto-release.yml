@@ -1,0 +1,89 @@
+# Every push to main that changes the plugin, the sidecar or the catalog page is released:
+#
+#   1. Tags the commit with the next patch version (v1.0.4 -> v1.0.5). The tag message, which
+#      Jellyfin shows as the changelog, lists the commit subjects since the previous tag.
+#   2. Publishes the plugin release + GitHub Pages manifest (release.yml).
+#   3. Builds and pushes the sidecar image (sidecar-image.yml).
+#
+# Tags created here with GITHUB_TOKEN don't trigger the tag workflows again, so nothing runs twice.
+# If the pushed commit already carries a v* tag (you pushed one yourself), this does nothing and
+# the tag push publishes it instead. For a minor/major bump, push your own tag (see release.yml).
+
+name: Auto release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Jellyfin.Plugin.YouTubeMusic/**"
+      - "ytm-sidecar/**"
+      - "pages/**"
+      - ".github/scripts/**"
+      - ".github/workflows/auto-release.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/sidecar-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+
+      - name: Tag the next patch version
+        id: next
+        run: |
+          git fetch --tags --force --quiet
+          if [ -n "$(git tag --points-at HEAD -l 'v*')" ]; then
+            echo "HEAD is already tagged ($(git tag --points-at HEAD -l 'v*' | xargs)); the tag push publishes it."
+            exit 0
+          fi
+
+          LAST=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
+          if [ -z "$LAST" ]; then
+            NEXT=v1.0.0
+            NOTES=$(git log --no-merges --format='- %s' -n 20 HEAD)
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LAST#v}"
+            NEXT="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+            NOTES=$(git log --no-merges --format='- %s' "$LAST"..HEAD)
+          fi
+          [ -n "$NOTES" ] || NOTES="Release $NEXT"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$NEXT" -m "$NOTES"
+          git push origin "$NEXT"
+          echo "tag=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "Tagged $NEXT (after $LAST)"
+
+  plugin:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    permissions:
+      contents: write
+
+  sidecar:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/sidecar-image.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    permissions:
+      contents: read
+      packages: write

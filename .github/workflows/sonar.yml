@@ -1,4 +1,5 @@
-name: Build
+# Code-quality scan only: nothing is built or published here (see auto-release.yml for that).
+name: Sonar scan
 
 on:
   push:
@@ -7,8 +8,8 @@ on:
 
 
 jobs:
-  build:
-    name: Build and analyze
+  sonar:
+    name: SonarQube analysis
     runs-on: ubuntu-latest
     
     steps:

@@ -3,8 +3,9 @@
 #   ghcr.io/<owner>/tunefin-sidecar:<version>   e.g. 1.0.2 for tag v1.0.2
 #   ghcr.io/<owner>/tunefin-sidecar:latest
 #
-# Runs on every version tag, and once a week rebuilds the latest release so the image keeps
-# getting a current yt-dlp (YouTube changes often break older versions).
+# Normally started by auto-release.yml on every push to main; also runs on a pushed version tag.
+# Every build installs the newest yt-dlp. To refresh yt-dlp without a code change, run this
+# workflow by hand (Actions -> Sidecar image -> Run workflow) with an empty tag.
 #
 # The first push creates the package as private. Make it public once under
 # GitHub -> Packages -> tunefin-sidecar -> Package settings -> Change visibility.
@@ -14,13 +15,17 @@ name: Sidecar image
 on:
   push:
     tags: ["v*"]
-  schedule:
-    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
   workflow_dispatch:
     inputs:
       tag:
         description: "Tag to build, e.g. v1.0.2 (empty = latest release tag)"
         required: false
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag to build"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -41,8 +46,9 @@ jobs:
       - name: Work out the tag and image name
         id: v
         run: |
+          # A tag passed in (auto-release / manual run) wins; else the pushed tag; else the newest tag.
           TAG="${{ inputs.tag }}"
-          if [ "${{ github.event_name }}" = "push" ]; then TAG="${{ github.ref_name }}"; fi
+          if [ -z "$TAG" ] && [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; fi
           if [ -z "$TAG" ]; then
             TAG=$(git tag -l 'v*' --sort=-v:refname | head -n1)
           fi

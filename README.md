@@ -89,8 +89,10 @@ Tunefin/
 ├── build-plugin.sh                 # Builds the plugin from source into dist/ (development)
 ├── branding/                       # Logo source (make_logo.py) and rendered PNGs
 ├── pages/                          # Plugin-repository site published to GitHub Pages
+├── .github/workflows/auto-release.yml  # Push to main → next patch tag, then the two below
 ├── .github/workflows/release.yml   # Tag v* → GitHub release + manifest.json on gh-pages
-├── .github/workflows/sidecar-image.yml # Tag v* (and weekly) → ghcr.io/…/tunefin-sidecar image
+├── .github/workflows/sidecar-image.yml # Tag v* → ghcr.io/…/tunefin-sidecar image
+├── .github/workflows/sonar.yml     # Push to main → SonarQube scan (nothing published)
 └── .env.example                    # Ports, folders and user
 ```
 
@@ -213,14 +215,20 @@ The same page lists every user's connection status and has **Import now** and **
 
 ## Releasing
 
-Push a version tag. Two workflows run:
+Push to `main`. When the push changes the plugin, the sidecar or `pages/`, **Auto release** tags the commit with the next patch version (`v1.0.5` → `v1.0.6`), using the commit subjects since the last tag as the changelog, and then runs:
 
-- **Release** builds the plugin, attaches the zip to a GitHub release and adds the version to `manifest.json` on the `gh-pages` branch.
-- **Sidecar image** builds the sidecar for `amd64` and `arm64` and pushes `ghcr.io/consultomer/tunefin-sidecar:<version>` and `:latest`. It also rebuilds the newest release every Monday, so the image keeps getting a current yt-dlp.
+- **Release**: builds the plugin, attaches the zip to a GitHub release and adds the version to `manifest.json` on the `gh-pages` branch (the plugin catalog on GitHub Pages).
+- **Sidecar image**: builds the sidecar for `amd64` and `arm64` and pushes `ghcr.io/consultomer/tunefin-sidecar:<version>` and `:latest`, with the newest yt-dlp.
+
+**Sonar scan** runs on every push to `main` too. It only analyses code.
+
+To choose the version yourself (a minor or major bump), push an annotated tag. Its message becomes the changelog, and Auto release skips commits that are already tagged:
 
 ```bash
-git tag -a v1.0.1 -m "What changed in this version" && git push origin v1.0.1
+git tag -a v1.1.0 -m "What changed in this version" && git push origin v1.1.0
 ```
+
+To give the sidecar a newer yt-dlp without a code change, run *Actions → Sidecar image → Run workflow* with an empty tag. It rebuilds the newest release.
 
 The first image push creates the package as **private**. Make it public once under *GitHub → Packages → tunefin-sidecar → Package settings → Change visibility*, otherwise `docker compose pull` fails for everyone else.
 
@@ -233,7 +241,7 @@ To work on the code, `./build-plugin.sh` builds the plugin into `dist/`, and rep
   ```bash
   docker compose pull ytm-sidecar && docker compose up -d ytm-sidecar
   ```
-  Do this too when YouTube changes something and playback breaks: the image is rebuilt every week with the latest yt-dlp.
+  Do this too when YouTube changes something and playback breaks: each release image has the yt-dlp of its build day, and the sidecar image can be rebuilt by hand to get a newer one (see [Releasing](#releasing)).
 
 > **Installed before the plugin catalog existed?** The old `ytm-plugin` installer put the plugin in `plugins/YouTubeMusic_1.0.0.0/`. Get the new compose file, run `docker compose up -d --remove-orphans` to drop the installer container, install Tunefin from the catalog, then delete `plugins/YouTubeMusic_1.0.0.0/` and restart Jellyfin. Your settings, cookies and liked songs are kept.
 

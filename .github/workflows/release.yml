@@ -1,6 +1,7 @@
-# Publishes a plugin release and the Jellyfin plugin repository.
+# Publishes a plugin release and the Jellyfin plugin repository (GitHub Pages).
 #
-#   git tag v1.0.1 && git push origin v1.0.1
+# Normally started by auto-release.yml on every push to main. To pick the version yourself
+# (e.g. a minor bump), push a tag instead:  git tag -a v1.1.0 -m "..." && git push origin v1.1.0
 #
 # 1. Builds the plugin with version 1.0.1.0 and zips it with meta.json and logo.png.
 # 2. Creates a GitHub release with the zip.
@@ -19,6 +20,12 @@ on:
     inputs:
       tag:
         description: "Existing tag to (re)publish, e.g. v1.0.1"
+        required: true
+  workflow_call:
+    inputs:
+      tag:
+        description: "Existing tag to publish"
+        type: string
         required: true
 
 permissions:

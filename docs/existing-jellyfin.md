@@ -140,8 +140,8 @@ libraries" are switched to an explicit list that keeps including new libraries.
 
 - **Plugin:** update it under *Dashboard → Plugins* when Jellyfin offers a new version, then
   restart Jellyfin.
-- **Sidecar:** pull the new image. Do this too when YouTube playback breaks: the image is rebuilt
-  every week with the latest yt-dlp.
+- **Sidecar:** pull the new image. Do this too when YouTube playback breaks: every release ships
+  the newest yt-dlp of its build day.
   ```bash
   docker compose pull ytm-sidecar && docker compose up -d --no-deps ytm-sidecar
   ```
