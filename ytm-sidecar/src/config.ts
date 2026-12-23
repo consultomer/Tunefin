@@ -27,6 +27,16 @@ export const config = {
   userCookiesDir: process.env.USER_COOKIES_DIR ?? '/user-cookies',
   /** Optional server-wide cookies file, used only for requests that don't name an account. */
   cookiesFile: process.env.YTDLP_COOKIES_FILE || undefined,
+  /**
+   * Writable folder for the cookies yt-dlp refreshes while it works, so they survive restarts.
+   * Unset (or not writable): a temporary folder, and refreshed cookies are lost on restart.
+   */
+  cookieStateDir: process.env.COOKIE_STATE_DIR || undefined,
+  /**
+   * URL of a bgutil-ytdlp-pot-provider server (e.g. http://bgutil-provider:4416). It generates the
+   * "proof of origin" tokens YouTube asks for, which avoids most "confirm you're not a bot" blocks.
+   */
+  potProviderUrl: process.env.POT_PROVIDER_URL || undefined,
   /** Format selector used for both streaming and downloading. m4a first for widest client support (iOS). */
   audioFormat: process.env.AUDIO_FORMAT ?? 'bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio',
   /** googlevideo URLs live ~6h; cache well below that. */

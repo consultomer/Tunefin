@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.YouTubeMusic.Channel;
 using Jellyfin.Plugin.YouTubeMusic.Sidecar;
+using Jellyfin.Plugin.YouTubeMusic.Users;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -73,7 +74,8 @@ public sealed class FileEndpointFilter : IAsyncActionFilter
     private async Task ProxyAsync(HttpContext http, string videoId)
     {
         var isHead = HttpMethods.IsHead(http.Request.Method);
-        using var request = new HttpRequestMessage(isHead ? HttpMethod.Head : HttpMethod.Get, SidecarClient.StreamUrl(videoId, Guid.TryParse(http.User.FindFirst("Jellyfin-UserId")?.Value, out var uid) ? uid : null));
+        Guid? userId = Guid.TryParse(http.User.FindFirst("Jellyfin-UserId")?.Value, out var uid) ? uid : null;
+        using var request = new HttpRequestMessage(isHead ? HttpMethod.Head : HttpMethod.Get, SidecarClient.StreamUrl(videoId, userId));
         foreach (var (key, value) in SidecarClient.RequiredHeaders())
         {
             request.Headers.TryAddWithoutValidation(key, value);
@@ -102,7 +104,16 @@ public sealed class FileEndpointFilter : IAsyncActionFilter
 
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("Sidecar refused stream for {VideoId}: HTTP {Status}", videoId, (int)response.StatusCode);
+                // Error bodies are small JSON: read it to spot expired cookies, then pass it on.
+                var body = isHead ? null : await response.Content.ReadAsStringAsync(http.RequestAborted).ConfigureAwait(false);
+                CookieHealth.ObserveFailure(userId, body, _logger);
+                _logger.LogWarning("Sidecar refused stream for {VideoId}: HTTP {Status} {Error}", videoId, (int)response.StatusCode, CookieHealth.ParseError(body).Message);
+                if (body is not null)
+                {
+                    await http.Response.WriteAsync(body, http.RequestAborted).ConfigureAwait(false);
+                }
+
+                return;
             }
 
             if (!isHead)

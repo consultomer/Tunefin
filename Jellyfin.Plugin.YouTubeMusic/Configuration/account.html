@@ -25,6 +25,9 @@
   ol { padding-left:20px; } li { margin:4px 0; }
   a { color:var(--accent); }
   code { background:#111; padding:1px 5px; border-radius:4px; }
+  .problem { background:rgba(239,83,80,.15); color:#ef9a9a; border-radius:6px; padding:10px 12px; margin:12px 0 0; }
+  .problem b { color:#ffcdd2; }
+  .stat.bad { color:var(--err); }
 </style>
 </head>
 <body>
@@ -38,8 +41,10 @@
       <div><div class="muted">Liked on YouTube</div><div class="stat" id="likedCount">–</div></div>
       <div><div class="muted">In your library</div><div class="stat" id="libCount">–</div></div>
     </div>
+    <div class="problem" id="problem" hidden></div>
     <p class="muted" id="lastResult"></p>
     <div class="row">
+      <button id="reconnectBtn" hidden>Reconnect YouTube</button>
       <button id="syncBtn">Import now</button>
       <button id="removeBtn" class="secondary">Disconnect YouTube</button>
     </div>
@@ -99,15 +104,28 @@
   function show(kind, text) { var m = $('msg'); m.className = 'msg ' + kind; m.textContent = text; }
 
   var poll = null;
+  var reconnecting = false;
   function refresh() {
     return api('GET', 'Me').then(function (me) {
       var s = me.Status || {};
       $('who').textContent = 'Signed in to Jellyfin as ' + me.Username + '.';
       $('statusCard').hidden = false;
-      $('connectCard').hidden = !!s.HasCookies;
+      // A problem with the cookies (expired, or YouTube's bot check): offer to paste fresh ones.
+      var problem = s.HasCookies && s.Problem;
+      $('connectCard').hidden = !!s.HasCookies && !reconnecting;
       $('removeBtn').hidden = !s.HasCookies;
       $('syncBtn').hidden = !s.HasCookies;
-      $('connected').textContent = s.HasCookies ? 'Connected' : 'Not connected';
+      $('reconnectBtn').hidden = !problem || reconnecting;
+      $('problem').hidden = !problem;
+      if (problem) {
+        $('problem').innerHTML = '';
+        var head = document.createElement('b');
+        head.textContent = s.NeedsReconnect ? 'Your YouTube connection has expired. ' : 'YouTube is blocking requests. ';
+        $('problem').appendChild(head);
+        $('problem').appendChild(document.createTextNode(s.Problem + (s.ProblemSince ? ' (since ' + new Date(s.ProblemSince).toLocaleString() + ')' : '')));
+      }
+      $('connected').textContent = !s.HasCookies ? 'Not connected' : s.NeedsReconnect ? 'Expired' : 'Connected';
+      $('connected').className = 'stat' + (s.NeedsReconnect ? ' bad' : '');
       $('likedCount').textContent = s.HasCookies ? (s.LikedOnYouTube || 0) : '–';
       $('libCount').textContent = s.InLibrary || 0;
       $('lastResult').textContent = (s.Running ? 'Import running… ' : '') + (s.LastResult || '') +
@@ -138,9 +156,13 @@
     if (!text) { show('err', 'Paste your cookies.txt first.'); return; }
     $('saveBtn').disabled = true; show('ok', 'Checking with YouTube…');
     api('POST', 'Me/Cookies', { Cookies: text })
-      .then(function (r) { $('cookies').value = ''; show('ok', 'Connected! Found ' + r.LikedOnYouTube + ' liked songs. Import started - this can take a while for large lists.'); return refresh(); })
+      .then(function (r) { $('cookies').value = ''; reconnecting = false; show('ok', 'Connected! Found ' + r.LikedOnYouTube + ' liked songs. Import started - this can take a while for large lists.'); return refresh(); })
       .catch(function (e) { show('err', 'Could not use these cookies: ' + e.message); })
       .then(function () { $('saveBtn').disabled = false; });
+  });
+  $('reconnectBtn').addEventListener('click', function () {
+    reconnecting = true; refresh();
+    $('connectCard').scrollIntoView({ behavior: 'smooth' });
   });
   $('syncBtn').addEventListener('click', function () {
     api('POST', 'Me/Sync').then(function () { show('ok', 'Import started.'); setTimeout(refresh, 800); }).catch(function (e) { show('err', e.message); });

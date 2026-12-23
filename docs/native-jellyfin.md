@@ -134,6 +134,8 @@ downloads, and the sidecar can read the cookies the plugin saves.
 | `USER_COOKIES_DIR` | `$PLUGINS/Jellyfin.Plugin.YouTubeMusic/users` |
 | `API_KEY` | The key from Step 3 |
 | `YTDLP_PATH` | Full path to `yt-dlp` if it isn't on the service's `PATH` |
+| `COOKIE_STATE_DIR` | A folder only the Jellyfin user can write, e.g. `/var/lib/tunefin-sidecar`. Keeps the cookies YouTube refreshes across restarts |
+| `POT_PROVIDER_URL` | Optional, see [PO tokens](#optional-po-tokens) below |
 
 All variables are listed under [Sidecar environment variables](../README.md#sidecar-environment-variables).
 
@@ -155,6 +157,8 @@ Environment=NODE_ENV=production HOST=127.0.0.1 PORT=8787
 Environment=YOUTUBE_DIR=/srv/media/YouTube
 Environment=USER_COOKIES_DIR=/var/lib/jellyfin/plugins/Jellyfin.Plugin.YouTubeMusic/users
 Environment=API_KEY=<your key>
+Environment=COOKIE_STATE_DIR=/var/lib/tunefin-sidecar
+# Environment=POT_PROVIDER_URL=http://127.0.0.1:4416
 # Environment=YTDLP_PATH=/home/jellyfin/.local/bin/yt-dlp
 ExecStart=/usr/bin/node dist/server.js
 Restart=on-failure
@@ -186,6 +190,7 @@ export NODE_ENV=production HOST=127.0.0.1 PORT=8787
 export YOUTUBE_DIR="$HOME/YouTube"
 export USER_COOKIES_DIR="$HOME/.config/jellyfin/data/plugins/Jellyfin.Plugin.YouTubeMusic/users"
 export API_KEY="<your key>"
+export COOKIE_STATE_DIR="$HOME/.local/state/tunefin-sidecar"
 export PATH="$HOME/.local/bin:$PATH"        # yt-dlp from pip --user
 cd "$HOME/tunefin/ytm-sidecar"
 exec node dist/server.js >> "$HOME/tunefin-sidecar.log" 2>&1
@@ -222,6 +227,24 @@ Each user opens `https://<your-jellyfin>/YouTube` while signed in to Jellyfin We
 [Connect your YouTube account](../README.md#connect-your-youtube-account).
 
 ---
+
+
+## Optional: PO tokens
+
+YouTube increasingly asks for "proof of origin" tokens and otherwise answers *Sign in to confirm
+you're not a bot*. The [bgutil provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider)
+generates them. Install its yt-dlp plugin next to yt-dlp, run its server, and point the sidecar
+at it with `POT_PROVIDER_URL`. Keep both on the same version:
+
+```bash
+python3 -m pip install --user -U "bgutil-ytdlp-pot-provider==2.0.2"
+# (yt-dlp from pipx instead: pipx inject yt-dlp "bgutil-ytdlp-pot-provider==2.0.2")
+docker run -d --name bgutil-provider --init --restart unless-stopped \
+  -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider:2.0.2
+# then set POT_PROVIDER_URL=http://127.0.0.1:4416 for the sidecar
+```
+
+Without Docker, the provider's README explains how to run its server with Node.
 
 ## Updating
 

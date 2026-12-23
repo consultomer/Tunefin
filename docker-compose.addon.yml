@@ -19,6 +19,8 @@ services:
     environment:
       YOUTUBE_DIR: /youtube
       USER_COOKIES_DIR: /user-cookies
+      COOKIE_STATE_DIR: /state
+      POT_PROVIDER_URL: http://bgutil-provider:4416
       MAX_CONCURRENT_DOWNLOADS: ${MAX_CONCURRENT_DOWNLOADS:-10}
       LOG_LEVEL: info
     networks:
@@ -28,6 +30,20 @@ services:
       # The folder that contains Jellyfin's "plugins" folder:
       #   official image: <config>/plugins     linuxserver image: <config>/data/plugins
       - ${JELLYFIN_PLUGINS_PATH:?set JELLYFIN_PLUGINS_PATH in .env}/Jellyfin.Plugin.YouTubeMusic/users:/user-cookies:ro
+      # The cookies as YouTube keeps refreshing them, so they stay valid across restarts.
+      - ${SIDECAR_STATE_PATH:-./data/sidecar}:/state
+    depends_on:
+      - bgutil-provider
+
+  # PO tokens for YouTube (avoids most "confirm you're not a bot" blocks). Keep the tag equal to
+  # BGUTIL_POT_VERSION in ytm-sidecar/Dockerfile.
+  bgutil-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    container_name: bgutil-provider
+    restart: unless-stopped
+    init: true
+    networks:
+      - jellyfin
 
 networks:
   jellyfin:

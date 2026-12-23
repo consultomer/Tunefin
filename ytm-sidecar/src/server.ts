@@ -4,10 +4,10 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { config } from './config.js';
 import { activeDownloads, downloadTrack } from './download.js';
 import { activeStoreDownloads, addToUser, listUser, removeFromUser } from './library.js';
-import { getLikedSongs } from './likes.js';
+import { CookiesExpiredError, getLikedSongs } from './likes.js';
 import { searchSongs } from './search.js';
 import { getStream, invalidateStream } from './stream.js';
-import { NoAccountError, YtDlpError, hasAccount, isValidAccount, isValidVideoId } from './ytdlp.js';
+import { NoAccountError, YtDlpError, hasAccount, isValidAccount, isValidVideoId, readAccountCookies } from './ytdlp.js';
 
 const app = Fastify({
   logger: { level: config.logLevel },
@@ -27,6 +27,26 @@ if (config.apiKey) {
       return reply.code(401).send({ error: 'unauthorized' });
     }
   });
+}
+
+// ---- errors the user can act on -------------------------------------------------
+const COOKIES_EXPIRED_MESSAGE = 'YouTube no longer accepts this account\'s cookies. Reconnect YouTube with freshly exported cookies.';
+const BOT_CHECK_MESSAGE =
+  'YouTube asked this server to confirm it is not a bot. Reconnect YouTube with freshly exported cookies; ' +
+  'if it keeps happening right after reconnecting, YouTube is blocking the server\'s IP address.';
+
+/**
+ * Reply for a failed yt-dlp run. Expired cookies get 401 and bot checks 502, both with a `code`
+ * ("cookies_expired" / "bot_check") the plugin uses to ask the user to reconnect.
+ */
+function sendYtDlpFailure(reply: FastifyReply, error: string, err: unknown, account: string | undefined) {
+  if (err instanceof YtDlpError && account && err.kind === 'cookies_expired') {
+    return reply.code(401).send({ error: COOKIES_EXPIRED_MESSAGE, code: 'cookies_expired', detail: err.message });
+  }
+  if (err instanceof YtDlpError && err.kind === 'bot_check') {
+    return reply.code(502).send({ error: BOT_CHECK_MESSAGE, code: 'bot_check', detail: err.message });
+  }
+  return reply.code(err instanceof YtDlpError ? 502 : 500).send({ error, detail: (err as Error).message });
 }
 
 app.get('/health', async () => ({ status: 'ok', activeDownloads: [...activeDownloads(), ...activeStoreDownloads()] }));
@@ -121,9 +141,8 @@ async function handleStream(req: StreamRequest, reply: FastifyReply) {
   } catch (err) {
     if (abort.signal.aborted) return reply; // client went away mid-seek; nothing to do
     if (err instanceof NoAccountError) return reply.code(403).send({ error: err.message });
-    req.log.error({ err, videoId }, 'stream failed');
-    const status = err instanceof YtDlpError ? 502 : 500;
-    return reply.code(status).send({ error: 'stream failed', detail: (err as Error).message });
+    req.log.error({ err, videoId, kind: (err as YtDlpError).kind }, 'stream failed');
+    return sendYtDlpFailure(reply, 'stream failed', err, account);
   }
 }
 
@@ -143,8 +162,9 @@ app.get<{ Params: { videoId: string }; Querystring: { account?: string } }>('/re
     return { videoId, ext: s.ext, acodec: s.acodec, contentType: s.contentType, expiresAt: s.expiresAt };
   } catch (err) {
     if (err instanceof NoAccountError) return reply.code(403).send({ error: err.message });
-    req.log.error({ err, videoId }, 'resolve failed');
-    return reply.code(502).send({ error: 'resolve failed', detail: (err as Error).message });
+    req.log.error({ err, videoId, kind: (err as YtDlpError).kind }, 'resolve failed');
+    if (!(err instanceof YtDlpError)) return reply.code(502).send({ error: 'resolve failed', detail: (err as Error).message });
+    return sendYtDlpFailure(reply, 'resolve failed', err, account);
   }
 });
 
@@ -194,8 +214,9 @@ app.post<{ Body: DownloadBody }>(
       return { status: 'downloaded', filePath: result.filePath, alreadyExisted: result.status === 'exists' };
     } catch (err) {
       if (err instanceof NoAccountError) return reply.code(403).send({ error: err.message });
-      req.log.error({ err, videoId: body.videoId }, 'download failed');
-      return reply.code(502).send({ error: 'download failed', detail: (err as Error).message });
+      req.log.error({ err, videoId: body.videoId, kind: (err as YtDlpError).kind }, 'download failed');
+      if (!(err instanceof YtDlpError)) return reply.code(502).send({ error: 'download failed', detail: (err as Error).message });
+      return sendYtDlpFailure(reply, 'download failed', err, body.account);
     }
   },
 );
@@ -221,17 +242,34 @@ app.delete<{ Params: { user: string; videoId: string } }>('/library/:user/:video
 });
 
 // ---- POST /likes: a user's YouTube Music "Liked songs" ---------------------------
-app.post<{ Body: { cookies: string } }>(
+// `cookies`: check cookies a user is about to save. `account`: a connected user; their refreshed
+// working copy is used (it stays valid longer than the file the plugin saved).
+app.post<{ Body: { cookies?: string; account?: string } }>(
   '/likes',
-  { schema: { body: { type: 'object', required: ['cookies'], properties: { cookies: { type: 'string', minLength: 10, maxLength: 1_000_000 } } } } },
+  {
+    schema: {
+      body: {
+        type: 'object',
+        anyOf: [{ required: ['cookies'] }, { required: ['account'] }],
+        properties: {
+          cookies: { type: 'string', minLength: 10, maxLength: 1_000_000 },
+          account: { type: 'string', pattern: '^[0-9a-f]{32}$' },
+        },
+      },
+    },
+  },
   async (req, reply) => {
     try {
-      const songs = await getLikedSongs(req.body.cookies);
+      const { account } = req.body;
+      const cookies = account && hasAccount(account) ? readAccountCookies(account) : req.body.cookies;
+      if (!cookies) return reply.code(403).send({ error: 'this user has not connected a YouTube account' });
+      const songs = await getLikedSongs(cookies);
       req.log.info({ count: songs.length }, 'read liked songs');
       return songs;
     } catch (err) {
       // never log the cookies themselves
       req.log.warn({ msg2: (err as Error).message }, 'reading liked songs failed');
+      if (err instanceof CookiesExpiredError) return reply.code(400).send({ error: err.message, code: 'cookies_expired' });
       return reply.code(400).send({ error: (err as Error).message });
     }
   },

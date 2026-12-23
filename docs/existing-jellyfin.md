@@ -66,18 +66,30 @@ services:
     environment:
       YOUTUBE_DIR: /youtube
       USER_COOKIES_DIR: /user-cookies
+      COOKIE_STATE_DIR: /state
+      POT_PROVIDER_URL: http://bgutil-provider:4416
       MAX_CONCURRENT_DOWNLOADS: "10"
     volumes:
       - /srv/media/YouTube:/youtube    # the folder from Step 2 (one mount: hardlinks)
       - /srv/jellyfin/config/plugins/Jellyfin.Plugin.YouTubeMusic/users:/user-cookies:ro
+      - /srv/tunefin/sidecar:/state    # refreshed cookies; must be writable by the user above
     # must share a network with Jellyfin; if Jellyfin uses a custom network, add it here:
     # networks: [your_network]
+
+  # PO tokens for YouTube: avoids most "confirm you're not a bot" blocks.
+  bgutil-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    container_name: bgutil-provider
+    restart: unless-stopped
+    init: true
+    # same network as ytm-sidecar
 ```
 
-Start only the new service. This doesn't touch your other containers:
+Start only the new services. This doesn't touch your other containers:
 
 ```bash
-docker compose up -d --no-deps ytm-sidecar
+mkdir -p /srv/tunefin/sidecar && chown 1000:1000 /srv/tunefin/sidecar   # same user as above
+docker compose up -d --no-deps bgutil-provider ytm-sidecar
 ```
 
 ### Option B: use docker-compose.addon.yml

@@ -204,15 +204,23 @@ public sealed class FavoriteDownloadService : IHostedService
                     using var response = await _sidecar.DownloadAsync(request, timeout.Token).ConfigureAwait(false);
                     if (!response.IsSuccessStatusCode)
                     {
-                        _logger.LogError("Sidecar failed to download {VideoId}: HTTP {Status} {Body}", videoId, (int)response.StatusCode, await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false));
+                        var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                        CookieHealth.ObserveFailure(user.Id, body, _logger);
+                        _logger.LogError("Sidecar failed to download {VideoId}: HTTP {Status} {Body}", videoId, (int)response.StatusCode, body);
                         return;
                     }
+
 
                     var result = await response.Content.ReadFromJsonAsync<SidecarDownloadResult>(timeout.Token).ConfigureAwait(false);
                     _logger.LogInformation("{VideoId} is in {User}'s library: {Path}{Existing}", videoId, user.Username, result?.FilePath, result?.AlreadyExisted == true ? " (already there)" : string.Empty);
                     if (result?.AlreadyExisted != true)
                     {
                         _scan.Request();
+                    }
+
+                    if (result is { AlreadyExisted: false, StoreHit: false })
+                    {
+                        CookieHealth.Clear(user.Id); // yt-dlp really downloaded with this user's cookies
                     }
                 }
                 catch (OperationCanceledException) when (_stopping.IsCancellationRequested)

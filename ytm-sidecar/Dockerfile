@@ -14,14 +14,17 @@ FROM node:22-bookworm-slim
 
 # ffmpeg: remux/extract + thumbnail embedding. python3 + pip: yt-dlp from PyPI so the
 # "default" extras (mutagen for Opus cover art, yt-dlp-ejs for YouTube's JS challenges) come along.
+# bgutil-ytdlp-pot-provider: yt-dlp plugin that fetches PO tokens from the bgutil-provider container
+# (POT_PROVIDER_URL). Keep its version equal to that container's image tag.
+ARG BGUTIL_POT_VERSION=2.0.2
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg python3 python3-pip ca-certificates tini \
- && pip3 install --no-cache-dir --break-system-packages "yt-dlp[default]" \
+ && pip3 install --no-cache-dir --break-system-packages "yt-dlp[default]" "bgutil-ytdlp-pot-provider==${BGUTIL_POT_VERSION}" \
  && apt-get purge -y python3-pip && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-ENV NODE_ENV=production PORT=8787 MUSIC_DIR=/music
+ENV NODE_ENV=production PORT=8787 MUSIC_DIR=/music COOKIE_STATE_DIR=/state
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./

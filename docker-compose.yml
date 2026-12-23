@@ -22,6 +22,8 @@ services:
     environment:
       YOUTUBE_DIR: /youtube
       USER_COOKIES_DIR: /user-cookies
+      COOKIE_STATE_DIR: /state
+      POT_PROVIDER_URL: http://bgutil-provider:4416
       MAX_CONCURRENT_DOWNLOADS: ${MAX_CONCURRENT_DOWNLOADS:-10}
       LOG_LEVEL: info
     volumes:
@@ -29,6 +31,18 @@ services:
       - ${YOUTUBE_PATH:-./data/youtube}:/youtube
       # Each user's YouTube cookies, saved by the plugin when they connect their account.
       - ${JELLYFIN_CONFIG_PATH:-./data/jellyfin/config}/plugins/Jellyfin.Plugin.YouTubeMusic/users:/user-cookies:ro
+      # The cookies as YouTube keeps refreshing them, so they stay valid across restarts.
+      - ${SIDECAR_STATE_PATH:-./data/sidecar}:/state
+    depends_on:
+      - bgutil-provider
+
+  # Generates the "proof of origin" tokens YouTube wants before it serves audio, which avoids most
+  # "Sign in to confirm you're not a bot" blocks. Keep the tag equal to BGUTIL_POT_VERSION in
+  # ytm-sidecar/Dockerfile.
+  bgutil-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    restart: unless-stopped
+    init: true
 
   jellyfin:
     image: jellyfin/jellyfin:${JELLYFIN_VERSION:-12.4}

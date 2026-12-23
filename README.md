@@ -129,6 +129,7 @@ Folders created under `./data/`:
 | `data/jellyfin/` | Jellyfin config and cache, including the plugin and users' saved cookies |
 | `data/music/` | Your own music (optional) |
 | `data/youtube/` | Liked songs: one folder per user, and `.store/` with the single real copy of each song |
+| `data/sidecar/` | Users' cookies as YouTube refreshes them (keeps connections valid across restarts) |
 
 ### Install the Plugin from the Catalog
 
@@ -199,6 +200,8 @@ The same page lists every user's connection status and has **Import now** and **
 |---|---|---|
 | `YOUTUBE_DIR` | `/youtube` | Per-user folders + `.store` (must be **one** mount so hardlinks work) |
 | `USER_COOKIES_DIR` | `/user-cookies` | Users' cookies, written by the plugin. Mount read-only |
+| `COOKIE_STATE_DIR` | `/state` in the image | Writable folder for the cookies as YouTube refreshes them, so they survive restarts. Unset or not writable: a temp folder |
+| `POT_PROVIDER_URL` | – | [bgutil PO token provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider), e.g. `http://bgutil-provider:4416` (set in both compose files) |
 | `MAX_CONCURRENT_DOWNLOADS` | `10` | Parallel yt-dlp downloads. Lower it on small servers |
 | `API_KEY` | – | If set, every request except `/health` needs `X-Api-Key` |
 | `AUDIO_FORMAT` | `bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio` | yt-dlp format selector (m4a first for iOS) |
@@ -243,7 +246,9 @@ To work on the code, `./build-plugin.sh` builds the plugin into `dist/`, and rep
 | Plugin missing or listed twice in the Dashboard | Restart Jellyfin after installing. If an old `plugins/YouTubeMusic_1.0.0.0/` folder is still there, delete it |
 | `docker compose pull` says *denied* or *unauthorized* | The sidecar image is still private on GHCR (see [Releasing](#releasing)) |
 | "Could not use these cookies" | Export again from a fresh private window. The export must include `SAPISID` (be signed in) |
-| Playback/downloads fail, sidecar log says *confirm you're not a bot* or *format is not available* | That user's cookies expired. Reconnect at `/YouTube` |
+| `/YouTube` says *Your YouTube connection has expired* | YouTube stopped accepting that user's cookies. Click **Reconnect YouTube** and paste a fresh export from a private window |
+| Playback/downloads fail, sidecar log says *confirm you're not a bot* | Reconnect with fresh cookies. If it keeps happening right after reconnecting, YouTube is blocking the server's IP (common on VPS/datacenter IPs). Check that the `bgutil-provider` container is running |
+| Sidecar log: *COOKIE_STATE_DIR … is not writable* | Create `data/sidecar` and `chown` it to `PUID:PGID`, then restart the sidecar |
 | Song liked but never appears | Check `docker compose logs ytm-sidecar`, and that the YouTube folder is mounted into Jellyfin at the path in the plugin settings |
 | `Permission denied` in the sidecar log | Jellyfin and the sidecar must run as the same `PUID:PGID`, which must own `data/youtube` |
 | Server slow during an import | Lower *Parallel downloads* in the plugin settings and `MAX_CONCURRENT_DOWNLOADS` |

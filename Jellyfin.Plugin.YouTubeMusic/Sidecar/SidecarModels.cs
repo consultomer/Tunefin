@@ -94,4 +94,8 @@ public sealed class SidecarDownloadResult
     /// <summary>Gets or sets a value indicating whether the file was already present.</summary>
     [JsonPropertyName("alreadyExisted")]
     public bool AlreadyExisted { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether another user's copy was linked (nothing downloaded).</summary>
+    [JsonPropertyName("storeHit")]
+    public bool StoreHit { get; set; }
 }

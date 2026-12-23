@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.YouTubeMusic.Configuration;
+using Jellyfin.Plugin.YouTubeMusic.Users;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.YouTubeMusic.Sidecar;
@@ -121,10 +122,13 @@ public sealed class SidecarClient
             using var response = await CreateClient().SendAsync(request, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("Sidecar could not resolve {VideoId}: HTTP {Status}", videoId, (int)response.StatusCode);
+                var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                CookieHealth.ObserveFailure(userId, body, _logger);
+                _logger.LogWarning("Sidecar could not resolve {VideoId}: HTTP {Status} {Error}", videoId, (int)response.StatusCode, CookieHealth.ParseError(body).Message);
                 return null;
             }
 
+            // No "success" here: stream URLs are cached across users, so it doesn't prove these cookies work.
             return await response.Content.ReadFromJsonAsync<SidecarResolveResult>(timeout.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -171,20 +175,29 @@ public sealed class SidecarClient
     }
 
     /// <summary>Reads a user's YouTube Music liked songs with their cookies.</summary>
-    /// <param name="cookies">cookies.txt content.</param>
+    /// <param name="cookies">cookies.txt content (being checked before saving, or the fallback for <paramref name="userId"/>).</param>
+    /// <param name="userId">A connected user: the sidecar then uses its refreshed copy of their cookies.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Liked songs (newest first).</returns>
+    /// <exception cref="CookiesExpiredException">YouTube no longer accepts the cookies.</exception>
     /// <exception cref="InvalidOperationException">Cookies rejected.</exception>
-    public async Task<IReadOnlyList<SidecarSearchResult>> GetLikedSongsAsync(string cookies, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SidecarSearchResult>> GetLikedSongsAsync(string cookies, Guid? userId, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Post, $"{BaseUrl}/likes");
-        request.Content = JsonContent.Create(new { cookies });
+        var payload = new Dictionary<string, string> { ["cookies"] = cookies };
+        if (userId is Guid u)
+        {
+            payload["account"] = AccountKey(u);
+        }
+
+        request.Content = JsonContent.Create(payload);
         using var response = await CreateClient().SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            var message = System.Text.RegularExpressions.Regex.Match(body, "\"error\":\"([^\"]*)\"").Groups[1].Value;
-            throw new InvalidOperationException(string.IsNullOrEmpty(message) ? $"HTTP {(int)response.StatusCode}" : message);
+            var (code, message) = CookieHealth.ParseError(body);
+            message = string.IsNullOrEmpty(message) ? $"HTTP {(int)response.StatusCode}" : message;
+            throw code == CookieHealth.CookiesExpired ? new CookiesExpiredException(message) : new InvalidOperationException(message);
         }
 
         var songs = await response.Content.ReadFromJsonAsync<List<SidecarSearchResult>>(cancellationToken).ConfigureAwait(false) ?? new();
@@ -208,4 +221,15 @@ public sealed class SidecarClient
     }
 
     private HttpClient CreateClient() => _httpClientFactory.CreateClient(HttpClientName);
+}
+
+/// <summary>YouTube no longer accepts a user's cookies; they must reconnect with fresh ones.</summary>
+public sealed class CookiesExpiredException : InvalidOperationException
+{
+    /// <summary>Initializes a new instance of the <see cref="CookiesExpiredException"/> class.</summary>
+    /// <param name="message">Message.</param>
+    public CookiesExpiredException(string message)
+        : base(message)
+    {
+    }
 }

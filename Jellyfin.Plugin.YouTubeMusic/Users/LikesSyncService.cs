@@ -39,6 +39,15 @@ public sealed class LikesSyncStatus
 
     /// <summary>Gets or sets the number of songs in the user's private library.</summary>
     public int InLibrary { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether YouTube stopped accepting the cookies (reconnect needed).</summary>
+    public bool NeedsReconnect { get; set; }
+
+    /// <summary>Gets or sets a problem with the YouTube connection, for the user to read (null when fine).</summary>
+    public string? Problem { get; set; }
+
+    /// <summary>Gets or sets when the problem was first seen (UTC).</summary>
+    public DateTime? ProblemSince { get; set; }
 }
 
 /// <summary>
@@ -80,7 +89,8 @@ public sealed class LikesSyncService
         _logger = logger;
     }
 
-    private static string DataDir
+    /// <summary>Gets the folder with users' cookies and status files (created if missing).</summary>
+    internal static string DataDir
     {
         get
         {
@@ -116,6 +126,10 @@ public sealed class LikesSyncService
 
         status.HasCookies = HasCookies(userId);
         status.Running = _running.ContainsKey(userId);
+        var problem = status.HasCookies ? CookieHealth.Get(userId) : null;
+        status.NeedsReconnect = problem?.Code == CookieHealth.CookiesExpired;
+        status.Problem = problem?.Message;
+        status.ProblemSince = problem?.Since;
         return status;
     }
 
@@ -126,7 +140,7 @@ public sealed class LikesSyncService
     /// <returns>Number of liked songs found.</returns>
     public async Task<int> SaveCookiesAsync(Guid userId, string cookies, CancellationToken cancellationToken)
     {
-        var liked = await _sidecar.GetLikedSongsAsync(cookies, cancellationToken).ConfigureAwait(false);
+        var liked = await _sidecar.GetLikedSongsAsync(cookies, null, cancellationToken).ConfigureAwait(false);
         var path = CookiePath(userId);
         await File.WriteAllTextAsync(path, cookies, cancellationToken).ConfigureAwait(false);
         if (!OperatingSystem.IsWindows())
@@ -134,6 +148,7 @@ public sealed class LikesSyncService
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
+        CookieHealth.Clear(userId);
         var status = GetStatus(userId);
         status.LikedOnYouTube = liked.Count;
         status.LastResult = $"Cookies saved - {liked.Count} liked songs found on YouTube Music.";
@@ -146,6 +161,7 @@ public sealed class LikesSyncService
     public void DeleteCookies(Guid userId)
     {
         File.Delete(CookiePath(userId));
+        CookieHealth.Clear(userId);
         var status = GetStatus(userId);
         status.LastResult = "YouTube disconnected - search, playback and likes import are off until you connect again. Downloaded songs stay in your library.";
         SaveStatus(userId, status);
@@ -214,7 +230,18 @@ public sealed class LikesSyncService
             if (HasCookies(userId))
             {
                 var cookies = await File.ReadAllTextAsync(CookiePath(userId), cancellationToken).ConfigureAwait(false);
-                var liked = await _sidecar.GetLikedSongsAsync(cookies, cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<SidecarSearchResult> liked;
+                try
+                {
+                    // The sidecar prefers its refreshed copy of this account's cookies; `cookies` is the fallback.
+                    liked = await _sidecar.GetLikedSongsAsync(cookies, userId, cancellationToken).ConfigureAwait(false);
+                }
+                catch (CookiesExpiredException ex)
+                {
+                    CookieHealth.Report(userId, CookieHealth.CookiesExpired, ex.Message, _logger);
+                    throw;
+                }
+
                 status.LikedOnYouTube = liked.Count;
                 foreach (var song in liked)
                 {
@@ -252,11 +279,17 @@ public sealed class LikesSyncService
                     if (response.IsSuccessStatusCode)
                     {
                         Interlocked.Increment(ref added);
+                        var result = await response.Content.ReadFromJsonAsync<SidecarDownloadResult>(cancellationToken).ConfigureAwait(false);
+                        if (result is { AlreadyExisted: false, StoreHit: false })
+                        {
+                            CookieHealth.Clear(userId); // yt-dlp really downloaded with this user's cookies
+                        }
                     }
                     else
                     {
                         Interlocked.Increment(ref failed);
                         var detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                        CookieHealth.ObserveFailure(userId, detail, _logger);
                         _logger.LogWarning("Import of {VideoId} for {User} failed: HTTP {Status} {Detail}", req.VideoId, user.Username, (int)response.StatusCode, detail);
                     }
                 }

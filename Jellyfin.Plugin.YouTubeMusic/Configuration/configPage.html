@@ -131,7 +131,8 @@
                             var s = u.Status || {};
                             var line = document.createElement('div');
                             line.style.margin = '.4em 0';
-                            line.textContent = u.Username + '  |  YouTube: ' + (s.HasCookies ? 'connected (' + (s.LikedOnYouTube || 0) + ' liked)' : 'not connected') +
+                            line.textContent = u.Username + '  |  YouTube: ' + (!s.HasCookies ? 'not connected' : s.NeedsReconnect ? 'EXPIRED, user must reconnect' : 'connected (' + (s.LikedOnYouTube || 0) + ' liked)') +
+                                (s.Problem && !s.NeedsReconnect ? '  |  problem: ' + s.Problem : '') +
                                 '  |  in library: ' + (s.InLibrary || 0) + (s.Running ? '  |  importing…' : '') + (s.LastResult ? '  |  ' + s.LastResult : '') + '  ';
                             var b = document.createElement('button');
                             b.textContent = 'Import now';
