@@ -3,6 +3,14 @@
     "guid": "a740aa66-e7b5-4e6f-92a1-99d0d3a77a69",
     "versions": [
       {
+        "version": "1.0.5.0",
+        "changelog": "Cookies survive restarts, PO token provider, 'reconnect YouTube' prompt when cookies expire",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/consultomer/Tunefin/releases/download/v1.0.5/tunefin_1.0.5.0.zip",
+        "checksum": "5840c22fb03f68c8028e9263b0edf71c",
+        "timestamp": "2026-12-23T11:26:04Z"
+      },
+      {
         "version": "1.0.4.0",
         "changelog": "Release version 1.0.4",
         "targetAbi": "12.0.0.0",
